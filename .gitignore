@@ -1,0 +1,27 @@
+# 扫描报告输出（默认写到桌面，不入库）
+java-qa-guard-report-*.md
+java-qa-guard-report-*.html
+qa-report-*.md
+qa-report-*.html
+
+# 日志
+*.log
+
+# 本地凭据与环境文件：严禁入库
+.env
+.env.*
+*.token
+*.key
+*.pem
+credentials.*
+secrets.*
+local-config.*
+
+# 编辑器与系统文件
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.iml
+__pycache__/
+*.pyc

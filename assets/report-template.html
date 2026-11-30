@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{PROJECT}} - {{SCENARIO}}扫描报告</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --line: #e4e7ec; --text: #1f2937; --muted: #6b7280;
+    --block: #b91c1c; --high: #dc2626; --medium: #d97706; --low: #2563eb; --info: #6b7280;
+    --ok: #15803d;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; background: var(--bg); color: var(--text);
+         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+         line-height: 1.6; font-size: 14px; }
+  .wrap { max-width: 1100px; margin: 0 auto; }
+  header { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+           padding: 24px 28px; margin-bottom: 16px; }
+  h1 { margin: 0 0 8px; font-size: 24px; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .gate { display: inline-block; margin-top: 14px; padding: 6px 14px; border-radius: 999px;
+          font-weight: 600; font-size: 14px; color: #fff; }
+  .gate-ok { background: var(--ok); } .gate-warn { background: var(--medium); }
+  .gate-block { background: var(--block); } .gate-incomplete { background: var(--info); }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+            padding: 20px 24px; margin-bottom: 16px; }
+  h2 { font-size: 17px; margin: 0 0 14px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; background: #fafbfc; }
+  .cards { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 8px; }
+  .card { flex: 1 1 120px; border: 1px solid var(--line); border-radius: 8px; padding: 12px; text-align: center; }
+  .card .num { font-size: 24px; font-weight: 700; }
+  .card .label { color: var(--muted); font-size: 12px; }
+  .filters { margin-bottom: 14px; }
+  .filters button { border: 1px solid var(--line); background: #fff; border-radius: 6px;
+                    padding: 5px 12px; margin-right: 6px; cursor: pointer; font-size: 13px; }
+  .filters button.active { background: var(--text); color: #fff; }
+  .finding { border: 1px solid var(--line); border-left: 4px solid var(--info); border-radius: 8px;
+             padding: 14px 16px; margin-bottom: 12px; }
+  .finding.sev-block { border-left-color: var(--block); }
+  .finding.sev-high { border-left-color: var(--high); }
+  .finding.sev-medium { border-left-color: var(--medium); }
+  .finding.sev-low { border-left-color: var(--low); }
+  .finding.sev-info { border-left-color: var(--info); }
+  .finding h3 { margin: 0 0 8px; font-size: 15px; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 4px; color: #fff; font-size: 12px; margin-right: 8px; }
+  .badge.sev-block { background: var(--block); } .badge.sev-high { background: var(--high); }
+  .badge.sev-medium { background: var(--medium); } .badge.sev-low { background: var(--low); }
+  .badge.sev-info { background: var(--info); }
+  .finding p { margin: 4px 0; }
+  .finding .k { color: var(--muted); display: inline-block; min-width: 92px; }
+  code, pre { font-family: Consolas, "Courier New", monospace; font-size: 12px; }
+  pre { background: #f8f9fb; border: 1px solid var(--line); border-radius: 6px;
+        padding: 10px; overflow-x: auto; white-space: pre-wrap; margin: 6px 0; }
+  details > summary { cursor: pointer; font-weight: 600; }
+  .note { color: var(--muted); font-size: 12px; margin-top: 10px; }
+  footer { color: var(--muted); font-size: 12px; text-align: center; padding: 8px 0 24px; }
+  @media print {
+    body { background: #fff; padding: 0; }
+    .filters { display: none; }
+    section, header { break-inside: avoid; box-shadow: none; }
+    details > summary { display: none; }
+    details { display: block; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>{{PROJECT}} · {{SCENARIO}}扫描报告</h1>
+  <div class="sub">模式：{{MODE}} ｜ 生成时间：{{GENERATED_AT}} ｜ 插件：java-qa-guard v1.0.0</div>
+  <div class="gate {{GATE_BADGE}}">门禁结论：{{GATE_TEXT}}</div>
+  <p class="note">说明：报告中「未执行 / 未覆盖」不等于通过；动态用例与凭据均已脱敏。</p>
+</header>
+
+<section>
+  <h2>1. 扫描信息</h2>
+  <table><thead><tr><th>项目</th><th>内容</th></tr></thead><tbody>
+    {{SCAN_INFO_TABLE}}
+  </tbody></table>
+</section>
+
+<section>
+  <h2>2. 结论与门禁</h2>
+  <div class="cards">{{SUMMARY_CARDS}}</div>
+  <p class="note">问题总数：{{TOTAL}}。门禁规则见 severity-rubric.md：存在任一「阻断 / 严重」即禁止上线；存在未覆盖或动态组未执行时必须补测。</p>
+</section>
+
+<section>
+  <h2>3. 问题清单</h2>
+  <div class="filters">
+    <button class="active" data-filter="all">全部</button>
+    <button data-filter="阻断">阻断</button>
+    <button data-filter="严重">严重</button>
+    <button data-filter="中">中</button>
+    <button data-filter="低">低</button>
+    <button data-filter="提示">提示</button>
+  </div>
+  {{FINDINGS_HTML}}
+</section>
+
+<section>
+  <h2>4. 检查覆盖表（44 组）</h2>
+  <table><thead><tr><th>组号</th><th>名称</th><th>状态</th><th>说明</th></tr></thead><tbody>
+    {{COVERAGE_TABLE}}
+  </tbody></table>
+</section>
+
+<section>
+  <h2>5. 动态用例 G01–G10</h2>
+  <table><thead><tr><th>用例</th><th>组</th><th>接口</th><th>方法</th><th>预期/断言</th><th>状态</th><th>耗时</th></tr></thead><tbody>
+    {{DYNAMIC_CASES_TABLE}}
+  </tbody></table>
+</section>
+
+<section>
+  <h2>6. 待人工确认项</h2>
+  <ul>{{MANUAL_ITEMS}}</ul>
+</section>
+
+<section>
+  <h2>7. 附录</h2>
+  {{APPENDIX}}
+</section>
+
+<footer>本报告由 java-qa-guard 生成，仅作为交付前自查依据，不替代专业漏扫、渗透测试与压测。</footer>
+</div>
+<script>
+(function () {
+  var buttons = document.querySelectorAll('.filters button');
+  var findings = document.querySelectorAll('.finding');
+  buttons.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      buttons.forEach(function (b) { b.classList.remove('active'); });
+      btn.classList.add('active');
+      var f = btn.getAttribute('data-filter');
+      findings.forEach(function (el) {
+        el.style.display = (f === 'all' || el.getAttribute('data-sev') === f) ? '' : 'none';
+      });
+    });
+  });
+})();
+</script>
+</body>
+</html>

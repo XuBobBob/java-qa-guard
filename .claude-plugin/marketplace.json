@@ -1,0 +1,20 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "java-qa-guard",
+  "owner": {
+    "name": "java-qa-guard contributors"
+  },
+  "metadata": {
+    "description": "Java 服务端联调前自测与上线前安全审查：全量检查清单 + 桌面双份报告",
+    "version": "1.0.0"
+  },
+  "plugins": [
+    {
+      "name": "java-qa-guard",
+      "source": "./",
+      "description": "面向 Java / Spring Boot 服务端的交付质量门禁：44 组检查项、静态审查与可选真实接口测试、Markdown + HTML 报告",
+      "category": "development",
+      "tags": ["java", "spring-boot", "self-test", "security", "owasp", "report", "pre-release"]
+    }
+  ]
+}
