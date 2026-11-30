@@ -22,17 +22,8 @@
 
 ## 安装
 
-Claude Code 里执行（本地路径或 GitHub 仓库地址均可）：
-
 ```
-/plugin marketplace add <本地插件目录的绝对路径>     # 例如 D:\codes\java-qa-guard
-/plugin install java-qa-guard@java-qa-guard
-```
-
-上传到 GitHub 后，别人可以直接：
-
-```
-/plugin marketplace add <你的GitHub用户名>/java-qa-guard
+/plugin marketplace add XuBobBob/java-qa-guard
 /plugin install java-qa-guard@java-qa-guard
 ```
 
