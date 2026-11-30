@@ -25,6 +25,10 @@
 ```
 /plugin marketplace add XuBobBob/java-qa-guard
 /plugin install java-qa-guard@java-qa-guard
+
+# 如遇网络问题，可下载至本地进行安装
+/plugin marketplace add <本地插件目录的绝对路径>     # 例如 D:\codes\java-qa-guard
+/plugin install java-qa-guard@java-qa-guard
 ```
 
 `/help` 里能看到 `/qa-scan` 即安装成功。仓库根目录的 `.claude-plugin/marketplace.json` 已配置 `"source": "./"`，无需额外子目录。
