@@ -5,7 +5,10 @@
 安全约束见 references/env-guardrails.md：
   - 目标地址必须命中用户显式提供的白名单，且拒绝生产语义特征与云元数据地址
   - 默认只发只读请求；写操作必须同时满足 QA_ALLOW_MUTATING=true 且用例 confirmed=true
-  - 凭据只从环境变量读取，永不出现在用例 JSON、输出与文件中
+  - token 是本次唯一放宽项：允许出现在单次 Bash 调用参数中（QA_TOKEN 原文 + 用户随 token
+    一并提供、原样使用的 QA_AUTH_HEADER），必须原样注入鉴权头，不加前缀、不掩码、不改 key；
+    不得出现在用例 JSON、文件、报告、stdout 或最终回显中（输出里一律掩码）
+  - 密码、账号 ID、AK/SK 等其它高危凭据保持现状：全程掩码，不得进 Bash 调用参数/文件/输出
   - 单请求超时、并发上限、总时长上限、连续 5xx 熔断、响应体截断与脱敏
 
 用法：用例 JSON 从 stdin 传入，结果 JSON 逐行写到 stdout。
@@ -36,7 +39,10 @@ def env_int(name, default, minimum, maximum):
 BASE_URL = os.environ.get("QA_BASE_URL", "").strip()
 ALLOWED_HOSTS = [h.strip().lower() for h in os.environ.get("QA_ALLOWED_HOSTS", "").split(",") if h.strip()]
 TOKEN = os.environ.get("QA_TOKEN", "")
-AUTH_HEADER = os.environ.get("QA_AUTH_HEADER", "Authorization").strip() or "Authorization"
+# header key 由用户随 token 一并提供，插件不预设、不猜测、不改写
+AUTH_HEADER = os.environ.get("QA_AUTH_HEADER", "").strip()
+# 默认原样注入；仅用户明确设置 QA_TOKEN_PREFIX 时才加前缀
+TOKEN_PREFIX = os.environ.get("QA_TOKEN_PREFIX", "")
 TIMEOUT = env_int("QA_TIMEOUT", 5, 1, 30)
 MAX_CONCURRENCY = env_int("QA_MAX_CONCURRENCY", 5, 1, 10)
 TOTAL_TIMEOUT = env_int("QA_TOTAL_TIMEOUT", 120, 10, 600)
@@ -225,14 +231,21 @@ def run_case(case, base_parsed, host, started, state):
                                    urllib.parse.urlencode(merged, doseq=True), ""))
 
     headers = {"Accept": "application/json", "User-Agent": "java-qa-guard/1.0"}
-    if TOKEN and AUTH_HEADER:
-        headers[AUTH_HEADER] = TOKEN if TOKEN.lower().startswith(("bearer ", "basic ")) else "Bearer " + TOKEN
     body_bytes = None
     if method in MUTATING_METHODS and params:
         body_bytes = json.dumps(params, ensure_ascii=False).encode("utf-8")
         headers["Content-Type"] = "application/json; charset=utf-8"
 
     req = urllib.request.Request(url, data=body_bytes, headers=headers, method=method)
+    if TOKEN:
+        # main() 已前置校验 AUTH_HEADER 存在；此处原样注入，不掩码、不换 key、不自动加前缀
+        # （token 自带 Bearer / Basic 时不重复添加；仅 QA_TOKEN_PREFIX 明确设置时才加）
+        value = TOKEN
+        if TOKEN_PREFIX and not TOKEN.lower().startswith(("bearer ", "basic ")):
+            value = TOKEN_PREFIX + TOKEN
+        # 直接写 req.headers，绕过 Request.add_header() 的 key.capitalize()，
+        # 保证用户提供的 header key（如 x-access-token）原样不被改写
+        req.headers[AUTH_HEADER] = value
     opener = urllib.request.build_opener(NoRedirect)
     t0 = time.monotonic()
     try:
@@ -286,6 +299,9 @@ def main():
         base_parsed, host, resolved_ips = check_base_url()
     except GuardError as exc:
         die_config(str(exc))
+    # 提供了 token 就必须有用户随 token 一并提供、原样使用的 header key，不猜不默认
+    if TOKEN and not AUTH_HEADER:
+        die_config("提供了 QA_TOKEN 但缺少 QA_AUTH_HEADER（header key 由用户随 token 一并提供）")
 
     try:
         payload = json.load(sys.stdin)
@@ -317,6 +333,8 @@ def main():
     summary = {
         "type": "summary", "total": len(results), "counts": counts,
         "elapsed_ms": int((time.monotonic() - started) * 1000),
+        "token_injected": bool(TOKEN),
+        "auth_header": AUTH_HEADER,  # 只回显 key 名，不回显 token
         "allowed_host": host, "resolved_ips": resolved_ips,
         "aborted": state["aborted"],
         "note": "已对解析 IP 做校验；标准库发起请求时会再次解析 DNS，严格防 DNS rebinding 请固定 hosts。",

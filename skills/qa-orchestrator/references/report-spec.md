@@ -49,6 +49,8 @@ Markdown 与 HTML 两份报告都必须按本文件生成，且**来自同一份
 
 ## 3. 脱敏规则（写报告前必须执行）
 
+**作用域**：本节掩码规则约束**报告文件、用例清单、findings、最终终端回显**。唯一例外是 `dynamic` 模式按 `env-guardrails.md` §3.1 在**单次 Bash 工具调用参数**中携带的 **token 明文**（用于原样注入 HTTP 鉴权头），它不属于本节约束范围，且不得进入上述任何产物。**该例外仅适用于 token**：密码、测试账号 ID、AK/SK、密钥等其它高危凭据仍按本节严格掩码、保持现状不变。**掩码不得作用于实际发出的鉴权头**，否则接口测试鉴权失效。
+
 - 命中字段：`password/passwd/pwd/secret/token/access_key/secret_key/ak/sk/Authorization/Cookie/id_card/phone/mobile/bank_card/private_key`。
 - 掩码：保留前 2–4 位与后 4 位，中间 `****`；短值整体 `****`。
 - 代码片段里的真实凭据替换成 `<REDACTED>`，并在该条下注明「已脱敏，原始值请到源码对应位置核对」。

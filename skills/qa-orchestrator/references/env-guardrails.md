@@ -22,13 +22,29 @@
 - 「用户已启动」：先做健康检查；不可达即标「未执行（服务不可达）」。
 - 两种方式都不允许访问生产地址，都不允许修改被扫项目的代码、配置或数据库。
 
-## 3. 凭据处理
+## 3. 凭据处理（token 单项放宽，其它高危凭据保持现状）
 
-- token、密码、测试账号 ID、AK/SK 等**无法随机造的数据**由用户交互提供，只存在于本次会话内存/本次进程环境变量。
-- **不写文件、不写用例文件、不写报告、不写日志、不在终端回显**；报告与任何输出中一律掩码。
-- 掩码规则：`token/password/secret/Authorization/Cookie/手机号/身份证/银行卡` → 保留前 2–4 位与后 4 位，中间 `****`；短值整体 `****`。
-- 用例 JSON 里**不得包含凭据**；凭据由脚本从环境变量读取并注入请求头。
-- 执行结束后不保留环境变量副本；不在 shell 历史、临时文件、缓存中留下明文。
+### 3.1 token（本次唯一放宽项）
+
+token 本身是加密串，测试调用中出现明文没什么影响。**允许且必须**在执行动态用例的**那一次 Bash 工具调用参数**中携带 token 原文，用于 HTTP 请求头注入：
+
+- 合法形式：`QA_TOKEN='<JWT原文>'` + `QA_AUTH_HEADER='<用户提供的 header key>'`；或等价 `curl -H '<用户提供的 key>: <JWT原文>' ...`。
+- **不得**因「禁止明文写入 shell 命令」把 `QA_TOKEN` 留空、用虚构变量代替（如 `$QA_SESSION_TOKEN`）、或把用例标成「凭据缺失」。用户已提供却未注入属于插件缺陷，必须重跑一次。
+- **任何脱敏、掩码、护栏都不得影响鉴权**：用户提供的「token 原文 + 对应 header key」必须**原样**注入该 header —— 不得删掉 header、不得把值换成掩码、不得自动加 `Bearer ` 前缀、不得换成别的 key。掩码只作用于**输出产物**，绝不作用于实际发出的请求头。
+- **header key 由用户随 token 一并提供**，可能是 `x-access-token`、`x-auth-token`、`token`、`Authorization` 等任意值。插件**不预设、不猜测、不改写**；默认原样注入、不自动加任何前缀，仅当用户明确要求时才加 `Bearer `。
+- token 仍**禁止**写入任何文件、用例 JSON、报告、日志、最终终端回显；在这些产物中一律掩码。禁止 `echo` token、`set -x`、命令替换回显；调用结束不留副本（不 `export` 给后续调用、不写临时文件、不写 shell 历史）。
+- 明文会出现在本次会话的命令记录中，**由用户自行承担，建议用后轮换**；采集 token 时提示一次该风险即可，不反复打断。
+
+### 3.2 其它高危凭据（保持现状，一字不松）
+
+密码、测试账号 ID、AK/SK、密钥、手机号、身份证、银行卡等**全部维持原保护规则**：
+
+- 只存在于本次会话内存 / 本次进程环境变量；**不写文件、不写用例 JSON、不写报告、不写日志、不进最终终端回显，一律掩码**；**不得出现在 Bash 调用参数中**。
+- 掩码规则：`token/password/secret/Authorization/Cookie/手机号/身份证/银行卡` 等 → 保留前 2–4 位与后 4 位，中间 `****`；短值整体 `****`。
+- 用例 JSON 里不得包含任何凭据；`scripts/http_probe.py` 的 `redact()` / `safe_params()` 保持不变。
+- 执行结束后不保留环境变量副本；不新增任何透传通道。
+
+> 3.1 的例外**仅适用于 token**，不适用于密码等其它高危凭据。若某条规则同时涉及两类凭据，一律按「token 按 3.1、其它按 3.2」分别处理，不得整体放宽。
 
 ## 4. 请求执行约束
 
@@ -48,8 +64,9 @@
 printf '%s' '<用例JSON>' | \
 QA_BASE_URL="<测试环境地址>" \
 QA_ALLOWED_HOSTS="<逗号分隔的允许 host>" \
-QA_TOKEN="$QA_SESSION_TOKEN" \
-QA_AUTH_HEADER="Authorization" \
+QA_TOKEN='<用户本次提供的 token 原文>' \
+QA_AUTH_HEADER='<用户提供 token 时一并提供的 header key>' \
+QA_TOKEN_PREFIX='' \
 QA_TIMEOUT=5 \
 QA_MAX_CONCURRENCY=5 \
 QA_TOTAL_TIMEOUT=120 \
@@ -57,13 +74,18 @@ QA_ALLOW_MUTATING=false \
 python "$PLUGIN_ROOT/scripts/http_probe.py"
 ```
 
-- 凭据由编排流程通过环境变量注入本次进程，用例 JSON 与命令行里都不出现明文；**不要把 token 明文写进 shell 命令或历史**。
+- `QA_AUTH_HEADER` 的 key **由用户随 token 一并提供**，示例里只是占位，插件不得预设为 `Authorization`、不得猜测、不得改写。
+- `QA_TOKEN_PREFIX` 默认空 = 原样注入；只有用户明确要求加前缀时才设为 `Bearer `。
+- **token 原文只出现在这一次 Bash 调用的参数里**：不写文件、不 `export` 给后续调用、不复用、调用结束不留副本；用例 JSON 与命令行里都不出现其它凭据。
+- **不得对 header key 或 token 做掩码 / 改写 / 自动加前缀，否则鉴权失效**；不得因任何护栏把 `QA_TOKEN` 留空。
+- token 含单引号时用 `'...'\''...'` 形式转义，或改用双引号包裹并转义 `$`、反引号、`\`，避免命令被截断；转义只改变 shell 表示，不改变最终注入的 header 值。
+- **本例外仅适用于 token，不适用于密码等其它高危凭据**。
 - 若目标 host 命中生产语义关键字（如含 `real`），请改用已列入允许列表的 IP 或换用不含该关键字的测试域名，不要关闭校验。
 
 - stdin：用例数组，字段见 `dynamic-cases.md`（`id/group/endpoint/method/params/expected/assertions/mutating`）；写操作用例还须带 `confirmed: true`（主流程逐条确认后写入本次内存 JSON）。
 - 写操作的双重开关：`QA_ALLOW_MUTATING=true` **且** 用例 `confirmed=true`，缺一即标「未执行（用户未授权写操作）」。
-- stdout：每行一个 JSON 结果对象（脱敏后），含 `id/status/http_status/assertions_result/elapsed_ms/result_digest/errors`；末尾输出一行汇总 `{"type":"summary", ...}`（含 `allowed_host`、`resolved_ips`、`aborted`、`note`）。
-- 退出码：`0` 正常；`2` 配置/白名单/协议校验拒绝；`3` 熔断或总时长超限。
+- stdout：每行一个 JSON 结果对象（脱敏后），含 `id/status/http_status/assertions_result/elapsed_ms/result_digest/errors`；末尾输出一行汇总 `{"type":"summary", ...}`（含 `token_injected`、`auth_header`、`allowed_host`、`resolved_ips`、`aborted`、`note`，**均不含明文**）。
+- 退出码：`0` 正常；`2` 配置/白名单/协议校验拒绝（含「提供了 token 但缺少 header key」）；`3` 熔断或总时长超限。
 - 脚本不做任何写文件操作，不输出完整原始响应报文，不输出凭据。
 - Bash/Python 不可用 → 动态组整体标「未执行（执行环境不可用）」，静态结论照常输出。
 
@@ -73,6 +95,7 @@ python "$PLUGIN_ROOT/scripts/http_probe.py"
 |---|---|
 | 服务起不来 | `未执行（服务不可达）` |
 | 用户拒绝提供凭据 | `未执行（凭据缺失）` |
+| token 注入失败 | `未执行（token 注入失败：请检查 QA_TOKEN 与 QA_AUTH_HEADER 是否随单次 Bash 调用原样传入）` |
 | 生产地址特征 | `未执行（拒绝生产地址，动态部分已终止）` |
 | 写操作未获授权 | `未执行（用户未授权写操作）` |
 | 无只读核对手段 | `未执行（无只读核对手段）` |
@@ -81,4 +104,4 @@ python "$PLUGIN_ROOT/scripts/http_probe.py"
 | 熔断/超时 | `未执行（熔断或总时长超限，已执行结果见清单）` |
 | 静态模式生成 | `生成待执行` |
 
-**禁止**把这些状态写成 `通过`、`无问题`、`不适用`；报告结论必须相应降级为「需补测」。
+**禁止**把这些状态写成 `通过`、`无问题`、`不适用`；报告结论必须相应降级为「需补测」。用户已提供 token + key 但注入失败时，用「token 注入失败」状态，**不得**写成「凭据缺失」或「通过」。
