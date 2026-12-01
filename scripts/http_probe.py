@@ -4,15 +4,22 @@
 
 安全约束见 references/env-guardrails.md：
   - 目标地址必须命中用户显式提供的白名单，且拒绝生产语义特征与云元数据地址
-  - 默认只发只读请求；写操作必须同时满足 QA_ALLOW_MUTATING=true 且用例 confirmed=true
+  - 默认只发只读请求；写操作必须同时满足 QA_ALLOW_MUTATING=true 且用例 confirmed=true；
+    造数/清数/改库用例额外要求 QA_ALLOW_DATA_OPS=true（由主流程阶段 1 交互授权后设置）
+  - HTTP 方法与业务写语义分开判定：Controller 用 @PostMapping 承载的只读查询，
+    用例显式声明 mutating=false + read_only_method=true 时按只读执行；未声明则维持旧行为，
+    防止真正写接口借机绕过授权
   - token 是本次唯一放宽项：允许出现在单次 Bash 调用参数中（QA_TOKEN 原文 + 用户随 token
     一并提供、原样使用的 QA_AUTH_HEADER），必须原样注入鉴权头，不加前缀、不掩码、不改 key；
     不得出现在用例 JSON、文件、报告、stdout 或最终回显中（输出里一律掩码）
   - 密码、账号 ID、AK/SK 等其它高危凭据保持现状：全程掩码，不得进 Bash 调用参数/文件/输出
   - 单请求超时、并发上限、总时长上限、连续 5xx 熔断、响应体截断与脱敏
+  - QA_TOTAL_TIMEOUT 默认 180s 是一次提交全部 G01–G10 用例的调度预算，不是压测时长；
+    并发仍 ≤3、单接口 ≤5 次、禁止压测
   - 版本号不硬编码：运行时从 ../.claude-plugin/plugin.json 的 version 读取
 
-用法：用例 JSON 从 stdin 传入，结果 JSON 逐行写到 stdout。
+用法：用例 JSON 从 stdin 传入（一次提交全部用例），结果 JSON 逐行写到 stdout。
+健康检查由脚本内 QA_HEALTH_PATH 完成，因此动态执行阶段只需 1 次 Bash 调用。
 退出码：0 正常 / 2 配置或白名单拒绝 / 3 熔断或总时长超限。
 """
 import ipaddress
@@ -64,10 +71,18 @@ AUTH_HEADER = os.environ.get("QA_AUTH_HEADER", "").strip()
 TOKEN_PREFIX = os.environ.get("QA_TOKEN_PREFIX", "")
 TIMEOUT = env_int("QA_TIMEOUT", 5, 1, 30)
 MAX_CONCURRENCY = env_int("QA_MAX_CONCURRENCY", 3, 1, 10)
-TOTAL_TIMEOUT = env_int("QA_TOTAL_TIMEOUT", 60, 10, 600)
+# 一次提交全部 50 条用例的调度预算（不是压测时长）；并发仍 ≤3、单接口 ≤5 次
+TOTAL_TIMEOUT = env_int("QA_TOTAL_TIMEOUT", 180, 10, 600)
 MAX_5XX = env_int("QA_MAX_CONSECUTIVE_5XX", 5, 1, 20)
 ALLOW_MUTATING = os.environ.get("QA_ALLOW_MUTATING", "false").lower() == "true"
+# 造数/清数/改库：默认禁止，仅主流程阶段 1 交互授权后才置 true
+ALLOW_DATA_OPS = os.environ.get("QA_ALLOW_DATA_OPS", "false").lower() == "true"
+# stdout 摘要长度，压低动态结果回灌到主上下文的体积
+DIGEST_CHARS = env_int("QA_DIGEST_CHARS", 160, 40, 2000)
 MAX_BODY_CHARS = 2000
+# 健康检查由脚本内完成，动态执行阶段因此只需 1 次 Bash 调用
+HEALTH_PATH = os.environ.get("QA_HEALTH_PATH", "").strip()
+HEALTH_TIMEOUT = env_int("QA_HEALTH_TIMEOUT", 30, 5, 60)
 
 PRODUCTION_TOKENS = ("prod", "production", "online", "live", "real")
 FORBIDDEN_HOSTS = ("metadata.google.internal", "169.254.169.254")
@@ -181,9 +196,22 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 # ---------------------------------------------------------------- 断言
 
-def evaluate_assertions(assertions, status_code, body_text):
+def evaluate_assertions(assertions, status_code, body_text, expected=None):
+    """只支持三种表达式；assertions 为空时从 expected 补最小断言，避免静默假通过。
+
+    表达式白名单：http_status == NNN / code == X / body_contains X / not body_contains X。
+    支持不了的一律标「未识别（由编排复核）」，不自行猜测业务语义。
+    """
+    items = list(assertions or [])
+    if not items and isinstance(expected, dict):
+        http_code = expected.get("http_status")
+        if isinstance(http_code, int):
+            items.append("http_status == %s" % http_code)
+        biz_code = expected.get("code")
+        if biz_code:
+            items.append("code == %s" % biz_code)
     results = []
-    for raw in assertions or []:
+    for raw in items:
         expr = str(raw).strip()
         ok = False
         m = re.match(r"^http_status\s*==\s*(\d{3})$", expr)
@@ -206,6 +234,77 @@ def evaluate_assertions(assertions, status_code, body_text):
     return results
 
 
+def health_check(base_parsed):
+    """脚本内做健康检查：自动启服务时轮询等待，用户已启动时只探一次。
+
+    返回 (ok, reason)。健康检查与用例执行合并进同一次 Bash 调用，不再单独占模型轮次。
+    """
+    if not HEALTH_PATH.startswith("/") or ".." in HEALTH_PATH or "://" in HEALTH_PATH:
+        return False, "健康检查路径非法"
+    url = urllib.parse.urlunsplit((base_parsed.scheme, base_parsed.netloc,
+                                   HEALTH_PATH, "", ""))
+    req = urllib.request.Request(
+        url, headers={"User-Agent": "java-qa-guard/" + plugin_version()}, method="GET")
+    if TOKEN:
+        req.headers[AUTH_HEADER] = TOKEN
+    opener = urllib.request.build_opener(NoRedirect)
+    deadline = time.monotonic() + HEALTH_TIMEOUT
+    last = ""
+    while True:
+        try:
+            with opener.open(req, timeout=min(TIMEOUT, 5)) as resp:
+                if resp.status < 400:
+                    return True, ""
+                last = "HTTP %s" % resp.status
+        except urllib.error.HTTPError as exc:
+            last = "HTTP %s" % exc.code
+        except Exception as exc:
+            last = type(exc).__name__
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(1)
+    return False, last or "健康检查超时"
+
+
+def skipped_result(case, reason):
+    """与 run_case 返回结构一致，用于健康检查失败 / 未授权等占位，不静默丢条目。"""
+    return {
+        "id": str(case.get("id", "unknown")),
+        "group": str(case.get("group", "-")),
+        "title": str(case.get("title", "")),
+        "endpoint": str(case.get("endpoint", "/")),
+        "method": str(case.get("method", "GET")).upper(),
+        "params": safe_params(case.get("params")),
+        "mutating": bool(case.get("mutating", False)),
+        "data_ops": bool(case.get("data_ops", False)),
+        "elapsed_ms": 0,
+        "assertions_result": [],
+        "result_digest": "",
+        "errors": [],
+        "status": reason,
+    }
+
+
+def build_summary(results, started, host, resolved_ips, aborted, health_ok, health_reason):
+    """summary 只回显不含明文的自检信息；健康检查失败与正常结束共用同一结构。"""
+    counts = {}
+    for item in results:
+        key = item.get("status", "未知")
+        counts[key] = counts.get(key, 0) + 1
+    return {
+        "type": "summary", "total": len(results), "counts": counts,
+        "elapsed_ms": int((time.monotonic() - started) * 1000),
+        "token_injected": bool(TOKEN),
+        "auth_header": AUTH_HEADER,  # 只回显 key 名，不回显 token
+        "allowed_host": host, "resolved_ips": resolved_ips,
+        "aborted": aborted,
+        "health_ok": health_ok, "health_reason": health_reason,
+        "allow_mutating": ALLOW_MUTATING, "allow_data_ops": ALLOW_DATA_OPS,
+        "total_timeout": TOTAL_TIMEOUT,
+        "note": "已对解析 IP 做校验；标准库发起请求时会再次解析 DNS，严格防 DNS rebinding 请固定 hosts。",
+    }
+
+
 # ---------------------------------------------------------------- 单条执行
 
 def run_case(case, base_parsed, host, started, state):
@@ -213,13 +312,23 @@ def run_case(case, base_parsed, host, started, state):
     group = str(case.get("group", "-"))
     method = str(case.get("method", "GET")).upper()
     endpoint = str(case.get("endpoint", "/"))
-    mutating = bool(case.get("mutating", False)) or method in MUTATING_METHODS
+    # HTTP 方法与业务写语义分开判定：Controller 用 @PostMapping 承载的只读查询，
+    # 用例必须显式声明 mutating=false + read_only_method=true 才按只读执行；
+    # 其余一律维持旧行为，防止真正写接口借机绕过写操作授权。
+    declared = case.get("mutating", None)
+    if method in MUTATING_METHODS and declared is not True and case.get("read_only_method") is True:
+        mutating = False
+    else:
+        mutating = bool(declared) or method in MUTATING_METHODS
+    data_ops = bool(case.get("data_ops", False))
+    # 造数/清数/改库一律按写语义处理，即便用例漏标 mutating 也不得绕过双开关
+    mutating = mutating or data_ops
 
     base = {
         "id": cid, "group": group, "title": str(case.get("title", "")),
         "endpoint": endpoint, "method": method,
         "params": safe_params(case.get("params")),
-        "mutating": mutating, "elapsed_ms": 0,
+        "mutating": mutating, "data_ops": data_ops, "elapsed_ms": 0,
         "assertions_result": [], "result_digest": "", "errors": [],
     }
 
@@ -228,6 +337,9 @@ def run_case(case, base_parsed, host, started, state):
         return base
     if state.get("aborted"):
         base["status"] = "未执行（连续 5xx 熔断）"
+        return base
+    if data_ops and not ALLOW_DATA_OPS:
+        base["status"] = "未执行（用户未授权造数/清数/改库）"
         return base
     if mutating and (not ALLOW_MUTATING or not case.get("confirmed", False)):
         base["status"] = "未执行（用户未授权写操作）"
@@ -244,15 +356,23 @@ def run_case(case, base_parsed, host, started, state):
 
     params = case.get("params") if isinstance(case.get("params"), dict) else {}
     ep = urllib.parse.urlsplit(endpoint)
-    # endpoint 已是相对路径（上面校验过）；合并其自带 query 与 params
-    merged = urllib.parse.parse_qsl(ep.query, keep_blank_values=True) + list(params.items())
+    # endpoint 已是相对路径（上面校验过）；params 默认同时进 query 与 body（维持旧行为）。
+    # 用例可用 param_location=query|body 显式指定，避免只读 POST 的参数被双发。
+    location = str(case.get("param_location", "")).strip().lower()
+    query_params, body_params = params, params
+    if location == "body":
+        query_params = {}
+    elif location == "query":
+        body_params = {}
+    merged = (urllib.parse.parse_qsl(ep.query, keep_blank_values=True)
+              + list(query_params.items()))
     url = urllib.parse.urlunsplit((base_parsed.scheme, base_parsed.netloc, ep.path,
                                    urllib.parse.urlencode(merged, doseq=True), ""))
 
     headers = {"Accept": "application/json", "User-Agent": "java-qa-guard/" + plugin_version()}
     body_bytes = None
-    if method in MUTATING_METHODS and params:
-        body_bytes = json.dumps(params, ensure_ascii=False).encode("utf-8")
+    if method in MUTATING_METHODS and body_params:
+        body_bytes = json.dumps(body_params, ensure_ascii=False).encode("utf-8")
         headers["Content-Type"] = "application/json; charset=utf-8"
 
     req = urllib.request.Request(url, data=body_bytes, headers=headers, method=method)
@@ -285,8 +405,14 @@ def run_case(case, base_parsed, host, started, state):
     base["elapsed_ms"] = int((time.monotonic() - t0) * 1000)
     body_text = redact(raw)
     base["http_status"] = status_code
-    base["result_digest"] = body_text
-    base["assertions_result"] = evaluate_assertions(case.get("assertions"), status_code, body_text)
+    # 断言用完整（已脱敏）响应体判定，stdout 只回传截断摘要，压低上下文回灌
+    base["result_digest"] = body_text[:DIGEST_CHARS]
+    base["assertions_result"] = [
+        {"assertion": str(item.get("assertion", ""))[:80],
+         "result": item.get("result", "未识别（由编排复核）")}
+        for item in evaluate_assertions(case.get("assertions"), status_code, body_text,
+                                        case.get("expected"))
+    ]
 
     with state["lock"]:
         if status_code >= 500:
@@ -333,7 +459,21 @@ def main():
     if not cases:
         die_config("用例列表中无合法用例对象")
 
+    # 健康检查由脚本内完成：自动启服务的启动命令已合并进同一次 Bash 调用，
+    # 这里轮询等待服务就绪；「用户已启动」模式同样只做一次探测。
+    health_ok, health_reason = True, ""
+    if HEALTH_PATH:
+        health_ok, health_reason = health_check(base_parsed)
     started = time.monotonic()
+    if not health_ok:
+        results = [skipped_result(c, "未执行（服务不可达）") for c in cases]
+        for item in results:
+            sys.stdout.write(json.dumps(item, ensure_ascii=False) + "\n")
+        sys.stdout.write(json.dumps(
+            build_summary(results, started, host, resolved_ips, True,
+                          health_ok, health_reason), ensure_ascii=False) + "\n")
+        sys.exit(3)
+
     state = {"consecutive_5xx": 0, "aborted": False, "lock": threading.Lock()}
     results = []
     with ThreadPoolExecutor(max_workers=MAX_CONCURRENCY) as pool:
@@ -345,20 +485,9 @@ def main():
     for item in results:
         sys.stdout.write(json.dumps(item, ensure_ascii=False) + "\n")
 
-    counts = {}
-    for item in results:
-        key = item.get("status", "未知")
-        counts[key] = counts.get(key, 0) + 1
-    summary = {
-        "type": "summary", "total": len(results), "counts": counts,
-        "elapsed_ms": int((time.monotonic() - started) * 1000),
-        "token_injected": bool(TOKEN),
-        "auth_header": AUTH_HEADER,  # 只回显 key 名，不回显 token
-        "allowed_host": host, "resolved_ips": resolved_ips,
-        "aborted": state["aborted"],
-        "note": "已对解析 IP 做校验；标准库发起请求时会再次解析 DNS，严格防 DNS rebinding 请固定 hosts。",
-    }
-    sys.stdout.write(json.dumps(summary, ensure_ascii=False) + "\n")
+    sys.stdout.write(json.dumps(
+        build_summary(results, started, host, resolved_ips, state["aborted"],
+                      health_ok, health_reason), ensure_ascii=False) + "\n")
     sys.exit(3 if state["aborted"] or (time.monotonic() - started) > TOTAL_TIMEOUT else 0)
 
 

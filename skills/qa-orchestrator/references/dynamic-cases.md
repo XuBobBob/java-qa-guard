@@ -1,16 +1,19 @@
 # 动态用例组（G01–G10）
 
-用途：`static` 模式按本文件**生成用例清单**（状态 `生成待执行`）；`dynamic` 模式由 `dynamic-test-runner` 按本文件**真实执行**并回收结果。
+用途：`static` 模式由主流程按本文件**生成用例清单**（状态 `生成待执行`）；`dynamic` 模式由 `dynamic-test-runner` 按本文件**一次构造并真实执行全部用例**（1 次 Bash、`QA_TOTAL_TIMEOUT` 调度预算 180s）并回收结果，**主流程不再重复生成第二份清单**。
 
 > 若团队内部已有 G1–G10 的定义，直接替换本文件即可，编排流程与报告结构不受影响。
 
 ## 通用约定
 
 - 用例编号格式：`<组号>-<序号>`，例如 `G04-02`。
-- 每条用例字段：`id | group | title | endpoint | method | params | expected | assertions | mutating | status | elapsed_ms | result`。
-- 写操作（`mutating=true`）由 `dynamic-test-runner` **按组一次性确认**（G04/G05 全部写用例一次 AskUserQuestion），不再逐条询问；用户拒绝则整组写用例标「未执行（用户未授权写操作）」。未确认标「未执行（用户未授权写操作）」。
+- 每条用例字段：`id | group | title | endpoint | method | params | expected | assertions | mutating | read_only_method | param_location | data_ops | confirmed | status | elapsed_ms | result`。
+  - `method` **必须取自阶段 3 的接口方法清单**（Controller 注解），**禁止默认 GET、禁止凭接口名猜方法**；只读语义的 POST 同时标 `mutating: false` + `read_only_method: true`，可用 `param_location: "query" | "body"` 指定参数位置，避免参数双发。
+  - `expected` 可写 `{http_status, code}`；脚本在 `assertions` 为空时据此补 `http_status == NNN` / `code == X` 断言，避免静默假通过。`assertions` 只支持 `http_status == NNN`、`code == X`、`body_contains X` / `not body_contains X` 三种表达式，复杂断言会标「未识别（由编排复核）」把判断推回模型。
+  - `data_ops: true` 仅用于用户已授权、仅测试环境的造数/清数/改库用例；`confirmed` 由写用例授权统一置位。
+- 写操作（`mutating=true`）由**主流程阶段 1 一次性批量确认**（G04/G05 共 **5** 条写用例），结果记为 `allow_mutating` 并写入任务提示；`dynamic-test-runner` 内**不再询问、不再逐条确认**；用户拒绝则这 5 条标「未执行（用户未授权写操作）」。造数/清数/改库默认禁止，需阶段 1 另行授权 `allow_data_ops=true`，未授权标「未执行（用户未授权造数/清数/改库）」。
 - `status` 只能是：`已执行-通过` / `已执行-失败` / `未执行（原因）` / `生成待执行`。
-- `params` 与 `result` 写回前必须脱敏（见 `env-guardrails.md`）；**结果回收用紧凑一行制**，见文末「执行结果回收格式」，不重复 12 字段全文。
+- `params` 与 `result` 写回前必须脱敏（见 `env-guardrails.md`）；**结果回收用紧凑一行制**，见文末「执行结果回收格式」，不重复全字段全文。
 - 执行前必读 `env-guardrails.md` §3/§5：地址白名单、凭据处理、超时/并发/熔断、只读优先。
 - **未执行 ≠ 通过**：任何前置条件不满足，写清原因，不得标成通过。
 - 断言失败本身要作为一条 finding 输出，不能只记「失败」。
@@ -22,15 +25,19 @@
 {
   "id": "G02-01",
   "group": "G02",
-  "title": "分页 size 取上限临界值",
+  "title": "分页 size 取上限临界值（@GetMapping /api/orders）",
   "endpoint": "/api/orders",
   "method": "GET",
   "params": {"page": 1, "size": 200},
   "expected": {"http_status": 200, "code": "SUCCESS"},
-  "assertions": ["http_status == 200", "data.list.size <= 200", "data.total 与列表一致"],
-  "mutating": false
+  "assertions": ["http_status == 200", "not body_contains Exception"],
+  "mutating": false,
+  "confirmed": false,
+  "data_ops": false
 }
 ```
+
+> 只读语义的 POST 示例：`"method": "POST"` + `"mutating": false` + `"read_only_method": true` + `"param_location": "body"`，`title` 注明 `@PostMapping` 依据；业务写用例为 `"mutating": true`，`confirmed` 按 `allow_mutating` 置位。`assertions` 只写三种受支持表达式，`expected` 用于 `assertions` 为空时补最小断言。**用例 `method` 与接口方法清单不一致的，标「未执行（接口方法不匹配）」，不得当作通过，也不得产出「只读语义接口无法触达」类误报**。
 
 ---
 
@@ -78,7 +85,7 @@
 
 ---
 
-## G04 幂等与重复提交（含写操作，按组一次确认）
+## G04 幂等与重复提交（含写操作，阶段 1 一次确认）
 
 **目标**：验证同一业务请求重放不会产生重复数据。
 
@@ -87,11 +94,11 @@
 - `G04-03`（**写**）不同幂等键但相同业务内容 → 按业务唯一约束被拒绝。
 - `G04-04`（只读）提交后查询，核对记录条数与状态。
 
-**断言**：落库条数 = 1（G08 只读核对）、金额/状态一致、无重复流水。**写用例按组一次确认，用户未授权时全部标「未执行（用户未授权写操作）」**。
+**断言**：落库条数 = 1（G08 核对）、金额/状态一致、无重复流水。**写用例由阶段 1 一次确认（G04/G05 共 5 条），用户未授权时全部标「未执行（用户未授权写操作）」**。
 
 ---
 
-## G05 并发与竞态（含写操作，按组一次确认，低并发）
+## G05 并发与竞态（含写操作，阶段 1 一次确认，低并发）
 
 **目标**：验证并发下不会超卖、重复扣减、重复入账。
 
@@ -100,7 +107,7 @@
 - `G05-03`（**写**）限额恰好用尽时并发请求 → 不突破限额。
 - `G05-04`（只读）并发后查询核对余额/库存/流水。
 
-**约束**：并发数默认 ≤3、写用例按组一次确认、总时长 ≤60s、禁止压力测试。
+**约束**：并发数默认 ≤3、写用例由阶段 1 一次确认（共 5 条）、`QA_TOTAL_TIMEOUT=180` 调度预算、禁止压力测试。
 
 ---
 
@@ -134,14 +141,14 @@
 
 ---
 
-## G08 事务一致性（只读核对）
+## G08 事务一致性（默认只读核对，授权后可造数/清数/改库）
 
-**目标**：只读方式核对失败/重试后的落库状态，**不造数、不清数、不改库**。
+**目标**：默认以只读方式核对失败/重试后的落库状态；**造数/清数/改库默认禁止**，仅当阶段 1 用户明确授权 `allow_data_ops=true`、且仅测试环境、经 `http_probe.py` 受控 HTTP 用例时才允许。插件不直连 DB、不自动拼 SQL、不修改被扫项目代码与配置。
 
 - `G08-01` 对 G04/G05 已执行的业务单号做只读查询，核对记录条数、金额、状态。
 - `G08-02` 核对关联表（主表/流水/余额/消息记录）是否一致。
 - `G08-03` 若用户提供只读查询方式，核对是否存在「部分成功」残留（如主表成功、流水缺失）。
-- `G08-04` 无法只读核对时标「未执行（无只读核对手段）」，不得推测为一致。
+- `G08-04` 无法只读核对时标「未执行（无只读核对手段）」，不得推测为一致；未授权造数时相关用例标「未执行（用户未授权造数/清数/改库）」，**未执行不等于通过**。
 
 ---
 
@@ -166,15 +173,14 @@
 - `G10-03` 低并发（默认 **≤3**）下错误率与 P95 变化。
 - `G10-04` 响应体大小是否异常（是否返回全量明细）。
 
-**约束**：并发 ≤3、单接口请求数 ≤5、总时长 **≤60s**（`QA_TOTAL_TIMEOUT=60`）；发现明显退化只记录「基线异常」，不据此判定容量；出现连续 5xx 立即熔断停止。**禁止压力测试**。
+**约束**：并发 ≤3、单接口请求数 ≤5；`QA_TOTAL_TIMEOUT` 默认 **180s** 是一次提交全部 50 条用例的**调度预算**，不是压测时长；发现明显退化只记录「基线异常」，不据此判定容量；出现连续 5xx 立即熔断停止。**禁止压力测试**。
 
 ---
 
 ## 执行结果回收格式（紧凑）
 
-`dynamic-test-runner` 输出两部分：
+`dynamic-test-runner` 输出三部分（全部来自**唯一一次 Bash** 的 stdout，不重新展开生成）：
 
-1. **用例执行清单**：**每条一行**的紧凑表格，列为 `id | status | http_status | assertions_result | elapsed_ms | result_digest(≤80字) | errors`；`result_digest` 只保留状态码、业务码、关键字段、断言结果，不输出完整原始响应报文，也不重复 12 字段全文。
+1. **用例执行清单**：**通过且无失败**的用例按组折叠成一行 `Gxx: 已执行-通过 N 条（id 列表）`；**失败 / 未执行**逐条列 `id | status | http_status | assertions_result | elapsed_ms | result_digest(≤80字) | errors`，每行 ≤80 字。`result_digest` 只保留状态码、业务码、关键字段、断言结果，不输出完整原始响应报文，也不重复全字段全文；未执行条目（含 `未执行（熔断或总时长超限，已执行结果见清单）`、`未执行（用户未授权造数/清数/改库）`、`未执行（接口方法不匹配）`）**必须逐条列原因，不得省略**。
 2. **findings 表**：断言失败、超时、错误码异常、越权成功、数据不一致等，按 `id | group | title | file | line | evidence | risk | severity | suggestion | confidence | reference | status` 输出；`evidence` ≤8 行，`file/line` 填对应接口实现位置，找不到填 `动态执行`。
-
-**组状态汇总**：G01–G10 每组一行 `组号 | 已执行/未执行（原因）/生成待执行 | 通过数/失败数/未执行数`。
+3. **组状态汇总 + 执行统计**：G01–G10 每组一行 `组号 | 已执行/未执行（原因）/生成待执行 | 通过数/失败数/未执行数`；末尾一行 `Bash 调用次数 | 已执行条数 | 未执行条数 | 是否触发总时长截断 | token_injected`。
