@@ -116,6 +116,27 @@
 
 ---
 
+## 版本号维护
+
+**唯一来源**：`.claude-plugin/plugin.json` 的 `version`。其余位置都不写死版本号：
+
+- `marketplace.json` 不带 `metadata.version`（该字段可选，官方 marketplace 亦可不带；安装时以 `plugin.json` 为准）；
+- `skills/qa-orchestrator/SKILL.md` 的 frontmatter 不带 `version`（官方只要求 `name` / `description`）；
+- 报告页脚 `v{{PLUGIN_VERSION}}` 由编排流程读 `plugin.json` 后填入，Markdown 报告附录的「插件版本」同样取该值；
+- `scripts/http_probe.py` 的 `User-Agent` 在运行时相对脚本自身路径读 `../.claude-plugin/plugin.json`，读不到兜底 `unknown`。
+
+**升级步骤**：只改 `plugin.json` 一处 → `git add / commit / push` → 更新或重装 marketplace → `/reload-plugins`（缓存目录名与 `installed_plugins.json` 里的版本会跟着变）。无需同步任何其它文件，也没有构建或同步脚本。
+
+自查（应只在 `plugin.json` 命中，其余为规则库里的业务字段名）：
+
+```bash
+grep -rn "1\.0\.0\|v1\.0\|/1\.0" .
+```
+
+> 不新建独立 `VERSION` / `version.json`：`plugin.json` 的 `version` 必须是 Claude Code 可直接读取的字面值，JSON 不支持变量引用，单独建文件只会多出第二处需要同步。
+
+---
+
 ## 目录结构
 
 ```

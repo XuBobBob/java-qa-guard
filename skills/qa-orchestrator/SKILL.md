@@ -1,7 +1,6 @@
 ---
 name: qa-orchestrator
 description: 当执行 /qa-scan 做 Java 服务端联调前自测或上线前安全审查、需要按 44 个检查组编排并行 agent、或需要生成桌面 Markdown + HTML 双份扫描报告时使用。定义六阶段流程、交互式范围采集、变更集计算、findings 结构、严重程度门禁与报告生成。
-version: 1.0.0
 ---
 
 # 交付质量扫描编排（qa-orchestrator）
@@ -120,9 +119,10 @@ id | group | title | file | line | evidence | risk | severity | suggestion | con
 1. 按 `report-spec.md` 的 7 段结构组织内容；覆盖表必须含全部 44 组及状态。
 2. 桌面路径探测顺序：`%USERPROFILE%\Desktop` → `%USERPROFILE%\OneDrive\Desktop` / `OneDrive - */Desktop` → `$HOME/Desktop` → 用户自定义目录；用 Glob 验证目录存在。
 3. 文件名：`<项目名>-<场景>-<yyyyMMdd-HHmmss>.md` 与 `.html`（同名不同扩展名）。
-4. 用 Write 工具分别写两份，**内容必须来自同一份 findings**：Markdown 按 `report-spec.md` 模板；HTML 以 `assets/report-template.html` 为骨架，替换占位符，内联 CSS/JS、不引外部 CDN、支持按等级过滤与折叠、可打印。
-5. **写入失败兜底**：改用用户自定义目录 → 项目根目录 → 当前工作目录；仍失败则把完整 Markdown 报告内容回显到终端并明确告知「报告未能写入桌面」。
-6. 终端只回显摘要：两份路径、门禁结论、各等级数量、待人工确认数量、未覆盖/未执行组数。
+4. **读取插件版本**：用 Read 读 `<SCAN_HOME>/.claude-plugin/plugin.json` 的 `version` 字段，作为 `PLUGIN_VERSION`；`{{PLUGIN_VERSION}}` 占位符与 Markdown 报告附录第 7 段的「插件版本」都取这个值，**禁止写死版本号**。读不到时用 `unknown` 并在附录注明。
+5. 用 Write 工具分别写两份，**内容必须来自同一份 findings**：Markdown 按 `report-spec.md` 模板；HTML 以 `assets/report-template.html` 为骨架，替换占位符（含 `{{PLUGIN_VERSION}}`），内联 CSS/JS、不引外部 CDN、支持按等级过滤与折叠、可打印；替换后检查模板无残留 `{{...}}`。
+6. **写入失败兜底**：改用用户自定义目录 → 项目根目录 → 当前工作目录；仍失败则把完整 Markdown 报告内容回显到终端并明确告知「报告未能写入桌面」。
+7. 终端只回显摘要：两份路径、门禁结论、各等级数量、待人工确认数量、未覆盖/未执行组数。
 
 ## 失败与降级速查
 

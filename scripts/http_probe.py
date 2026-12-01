@@ -10,6 +10,7 @@
     不得出现在用例 JSON、文件、报告、stdout 或最终回显中（输出里一律掩码）
   - 密码、账号 ID、AK/SK 等其它高危凭据保持现状：全程掩码，不得进 Bash 调用参数/文件/输出
   - 单请求超时、并发上限、总时长上限、连续 5xx 熔断、响应体截断与脱敏
+  - 版本号不硬编码：运行时从 ../.claude-plugin/plugin.json 的 version 读取
 
 用法：用例 JSON 从 stdin 传入，结果 JSON 逐行写到 stdout。
 退出码：0 正常 / 2 配置或白名单拒绝 / 3 熔断或总时长超限。
@@ -35,6 +36,24 @@ def env_int(name, default, minimum, maximum):
     except ValueError:
         value = default
     return max(minimum, min(maximum, value))
+
+
+def plugin_version():
+    """版本号唯一来源是 .claude-plugin/plugin.json，运行时相对本脚本读取。
+
+    源码目录与 Claude Code 缓存副本里目录结构一致，因此两种方式都能读到；
+    User-Agent 只是标识，读不到时兜底 unknown，不影响请求与鉴权。
+    """
+    manifest = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "..", ".claude-plugin", "plugin.json")
+    try:
+        with open(manifest, "r", encoding="utf-8") as fh:
+            value = json.load(fh).get("version")
+        return str(value) if value else "unknown"
+    except (OSError, ValueError, TypeError):
+        return "unknown"
+
 
 BASE_URL = os.environ.get("QA_BASE_URL", "").strip()
 ALLOWED_HOSTS = [h.strip().lower() for h in os.environ.get("QA_ALLOWED_HOSTS", "").split(",") if h.strip()]
@@ -230,7 +249,7 @@ def run_case(case, base_parsed, host, started, state):
     url = urllib.parse.urlunsplit((base_parsed.scheme, base_parsed.netloc, ep.path,
                                    urllib.parse.urlencode(merged, doseq=True), ""))
 
-    headers = {"Accept": "application/json", "User-Agent": "java-qa-guard/1.0"}
+    headers = {"Accept": "application/json", "User-Agent": "java-qa-guard/" + plugin_version()}
     body_bytes = None
     if method in MUTATING_METHODS and params:
         body_bytes = json.dumps(params, ensure_ascii=False).encode("utf-8")

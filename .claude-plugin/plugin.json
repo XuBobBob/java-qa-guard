@@ -1,6 +1,6 @@
 {
   "name": "java-qa-guard",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Java 服务端联调前自测与上线前安全审查插件：44 组检查项、静态/动态双模式、生成 Markdown + HTML 双份报告到桌面",
   "author": {
     "name": "java-qa-guard contributors"
