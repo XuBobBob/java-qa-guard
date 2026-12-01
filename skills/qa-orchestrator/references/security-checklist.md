@@ -382,3 +382,30 @@ if (vo == null) throw new BizException(ErrorCode.FORBIDDEN);
 - `[A18-16]` 生产环境残留测试账号、测试接口、调试开关 → 修复：清理 + 启动校验。
 
 **误报排除**：本组为基线勾选表，凡已有对应组（A05/A07/A12/A13/A14 等）给出证据的，合并到同一条 finding，不要重复计数。
+
+---
+
+## 附录：章节行号索引（**禁止整份 Read 本文件**）
+
+本文件正文 384 行、约 33KB。各 agent **只用 `Read(offset=起始行, limit=行数)` 读自己负责的章节**，不要整份加载；主流程轻量补查同理。索引置于文件末尾，避免插入时让正文章节行号漂移；改动正文后请用 Grep `^## Axx` 复核行号并同步本表。
+
+| 组 | 名称 | 读取参数 |
+|---|---|---|
+| A01 | 失效的访问控制 | `offset=14, limit=31` |
+| A02 | 加密机制失效 | `offset=45, limit=19` |
+| A03 | 注入 | `offset=64, limit=34` |
+| A04 | 不安全设计/业务逻辑 | `offset=98, limit=21` |
+| A05 | 安全配置错误 | `offset=119, limit=21` |
+| A06 | 自带缺陷和过时组件 | `offset=140, limit=19` |
+| A07 | 身份识别和认证失效 | `offset=159, limit=21` |
+| A08 | 软件和数据完整性失效 | `offset=180, limit=18` |
+| A09 | 安全日志和监测失效 | `offset=198, limit=18` |
+| A10 | SSRF | `offset=216, limit=17` |
+| A11 | XXE | `offset=233, limit=15` |
+| A12 | 文件上传下载 | `offset=248, limit=19` |
+| A13 | 敏感信息泄漏 | `offset=267, limit=19` |
+| A14 | 未授权访问专项 | `offset=286, limit=21` |
+| A15 | 供应链与组件 CVE | `offset=307, limit=16` |
+| A16 | API 安全 | `offset=323, limit=19` |
+| A17 | 金融业务专项 | `offset=342, limit=21` |
+| A18 | 安全编码基线与合规 | `offset=363, limit=22` |

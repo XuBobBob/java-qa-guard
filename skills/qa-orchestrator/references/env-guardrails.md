@@ -18,7 +18,7 @@
 ## 2. 服务启动
 
 - 交互二选一：**插件自动启服务** / **用户已启动，只调接口**。
-- 「自动启服务」：先把用户提供的启动命令**原样展示并获确认**再执行；等待健康检查通过，设启动超时（默认 60s）；失败立即终止动态部分并写明原因。不执行 `mvn clean install`、不打包、不部署。
+- 「自动启服务」：先把用户提供的启动命令**原样展示并获确认**再执行；等待健康检查通过，**超时 30s**；失败立即终止动态部分并写明原因。不执行 `mvn clean install`、不打包、不部署。
 - 「用户已启动」：先做健康检查；不可达即标「未执行（服务不可达）」。
 - 两种方式都不允许访问生产地址，都不允许修改被扫项目的代码、配置或数据库。
 
@@ -51,7 +51,7 @@ token 本身是加密串，测试调用中出现明文没什么影响。**允许
 - 请求一律经 `scripts/http_probe.py`（或等价受控方式）：方法白名单、单请求超时、并发上限、总时长上限、连续 5xx 熔断、响应体截断与脱敏。
 - 默认只跑**只读**用例（GET/HEAD/OPTIONS）。任何 `mutating=true` 的用例（写、删、下单、转账、审批）必须**逐条用 AskUserQuestion 获确认**；未确认标「未执行（用户未授权写操作）」。
 - **不造数、不清数、不改库**；G08 只做只读落库核对；需要造数时直接标「未执行（禁止造数）」。
-- G10 只做低并发探测（默认并发 ≤5、请求数 ≤50、总时长 ≤120s），**禁止压力测试**。
+- G10 只做低并发探测（并发 ≤3、单接口请求数 ≤5、总时长 ≤60s），**禁止压力测试**。
 - 出现连续 5xx / 超时 / 熔断时立即停止并写明原因，已执行结果照常回收。
 - 保持 TLS 证书校验开启，禁止关闭主机名校验。
 
@@ -68,8 +68,8 @@ QA_TOKEN='<用户本次提供的 token 原文>' \
 QA_AUTH_HEADER='<用户提供 token 时一并提供的 header key>' \
 QA_TOKEN_PREFIX='' \
 QA_TIMEOUT=5 \
-QA_MAX_CONCURRENCY=5 \
-QA_TOTAL_TIMEOUT=120 \
+QA_MAX_CONCURRENCY=3 \
+QA_TOTAL_TIMEOUT=60 \
 QA_ALLOW_MUTATING=false \
 python "$PLUGIN_ROOT/scripts/http_probe.py"
 ```
@@ -82,7 +82,7 @@ python "$PLUGIN_ROOT/scripts/http_probe.py"
 - **本例外仅适用于 token，不适用于密码等其它高危凭据**。
 - 若目标 host 命中生产语义关键字（如含 `real`），请改用已列入允许列表的 IP 或换用不含该关键字的测试域名，不要关闭校验。
 
-- stdin：用例数组，字段见 `dynamic-cases.md`（`id/group/endpoint/method/params/expected/assertions/mutating`）；写操作用例还须带 `confirmed: true`（主流程逐条确认后写入本次内存 JSON）。
+- stdin：用例数组，字段见 `dynamic-cases.md`（`id/group/endpoint/method/params/expected/assertions/mutating`）；写操作用例还须带 `confirmed: true`（主流程**按组一次确认**后，对该组全部写用例统一置位并写入本次内存 JSON）。
 - 写操作的双重开关：`QA_ALLOW_MUTATING=true` **且** 用例 `confirmed=true`，缺一即标「未执行（用户未授权写操作）」。
 - stdout：每行一个 JSON 结果对象（脱敏后），含 `id/status/http_status/assertions_result/elapsed_ms/result_digest/errors`；末尾输出一行汇总 `{"type":"summary", ...}`（含 `token_injected`、`auth_header`、`allowed_host`、`resolved_ips`、`aborted`、`note`，**均不含明文**）。
 - 退出码：`0` 正常；`2` 配置/白名单/协议校验拒绝（含「提供了 token 但缺少 header key」）；`3` 熔断或总时长超限。

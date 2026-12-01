@@ -63,8 +63,8 @@ AUTH_HEADER = os.environ.get("QA_AUTH_HEADER", "").strip()
 # 默认原样注入；仅用户明确设置 QA_TOKEN_PREFIX 时才加前缀
 TOKEN_PREFIX = os.environ.get("QA_TOKEN_PREFIX", "")
 TIMEOUT = env_int("QA_TIMEOUT", 5, 1, 30)
-MAX_CONCURRENCY = env_int("QA_MAX_CONCURRENCY", 5, 1, 10)
-TOTAL_TIMEOUT = env_int("QA_TOTAL_TIMEOUT", 120, 10, 600)
+MAX_CONCURRENCY = env_int("QA_MAX_CONCURRENCY", 3, 1, 10)
+TOTAL_TIMEOUT = env_int("QA_TOTAL_TIMEOUT", 60, 10, 600)
 MAX_5XX = env_int("QA_MAX_CONSECUTIVE_5XX", 5, 1, 20)
 ALLOW_MUTATING = os.environ.get("QA_ALLOW_MUTATING", "false").lower() == "true"
 MAX_BODY_CHARS = 2000

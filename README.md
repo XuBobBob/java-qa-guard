@@ -98,7 +98,7 @@
 - 只允许访问你在本次会话明确提供的测试环境地址；命中生产语义特征或云元数据地址时**立即终止动态部分**，不发任何请求。
 - **仅 token**：允许出现在单次 Bash 调用参数中（token 原文 + 你一并提供的 header key，原样注入鉴权头），报告、用例清单、文件、最终回显里仍全部掩码；明文进入会话命令记录由你自行承担，建议用后轮换。任何脱敏规则都不得影响实际发出的鉴权头。
 - **其它高危凭据不变**：密码、测试账号 ID、AK/SK、密钥等仍全程掩码，不进文件 / 用例 JSON / 报告 / 日志 / 最终回显 / Bash 调用参数。
-- 默认只跑只读用例；写/删/下单/转账类用例**逐条确认**后才执行。
+- 默认只跑只读用例；G04/G05 的写/删/下单/转账类用例**按组一次确认**后才执行（用户拒绝则整组标「未执行（用户未授权写操作）」）。
 - 不造数、不清数、不改库；事务一致性只做只读核对；G10 只做低并发探测，**禁止压测**。
 - 单请求超时、并发上限、总时长上限、连续 5xx 熔断由 `scripts/http_probe.py` 强制执行；`summary` 里的 `token_injected` / `auth_header` 可用于确认鉴权头是否成功注入（均不含明文）。
 - 「自动启服务」会先把启动命令原样展示并获确认，且带健康检查与超时；插件**不会**替你编译、打包或部署。
@@ -137,6 +137,28 @@ grep -rn "1\.0\.0\|v1\.0\|/1\.0" .
 
 ---
 
+## 性能与上下文
+
+**规则库按需加载**：`selftest-checklist.md`（348 行）与 `security-checklist.md`（384 行）**禁止整份 Read**；两个文件末尾都有「章节行号索引」，各 agent 只用 `Read(offset, limit)` 读自己负责的章节（例如契约 agent 合计约 5KB，比整份 32KB 少 6 倍），并设单 agent 文件读取预算（静态 ≤15 个、安全 ≤20 个）。先 Grep 批量筛危险模式，命中才 Read 取证。
+
+**两个耗时 agent 的优化**：
+- `contract-validator`：Grep 优先 + 文件读取预算 + 证据 ≤8 行 / 修复示例 ≤5 行，无问题组只输出 `Sxx: 通过` 一行。
+- `dynamic-test-runner`：地址校验/脚本可用性/健康检查并行做；G04/G05 写用例**按组一次确认**（不再 7 次逐条询问）；自动启服务健康检查超时 30s；G10 单接口 ≤5 次、并发 ≤3、总时长 ≤60s；用例结果一行一条紧凑表格。
+
+**插件内分段压缩**（`references/context-budget.md`）：阶段 3 后主上下文只留摘要、不保留源码全文；agent 返回后立即压成一行一条的紧凑中间态；阶段 5/6 只读紧凑中间态、不重复复述报告；若仍出现 `400 input length too long`，按 R6 降级写**精简版 Markdown 报告**并如实标注，不声称完整报告已生成。
+
+> 这是**插件内的减负**，不是 Claude Code 的 auto-compact —— auto-compact 是 CLI 内部机制，插件无法主动触发；两者互补，CLI 自带压缩仍照常工作。
+
+**收尾 token 统计**：`hooks/hooks.json` 的 `Stop` hook 调用 `scripts/token_usage.py`，读会话 jsonl 的 `cost-state.modelUsage`，任务结束时打印「本次会话累计 Token：输入 / 输出 / 缓存读 / 缓存写 / 合计（按模型明细）」。口径是**会话累计值、含缓存读，不是本次任务的精确增量**；脚本只读、永不阻断。为避免噪音，hook 只在会话里出现过 `/qa-scan` 时打印；手动运行则强制打印：
+
+```bash
+python scripts/token_usage.py <transcript_path 或 session_id>
+```
+
+`hooks/hooks.json` 里用的是 `python`；若你的机器只有 `python3`，把该命令改成 `python3` 即可。hook 由 `hooks/hooks.json` 自动发现，`plugin.json` 无需声明。
+
+---
+
 ## 目录结构
 
 ```
@@ -146,10 +168,13 @@ java-qa-guard/
 ├── commands/qa-scan.md                 # 统一入口
 ├── skills/qa-orchestrator/
 │   ├── SKILL.md                        # 6 阶段编排
-│   └── references/                     # 6 份规则库
+│   └── references/                     # 规则库 + context-budget.md
 ├── agents/                             # 5 个专职审查 agent
 ├── assets/report-template.html         # HTML 报告模板（离线）
-├── scripts/http_probe.py               # 动态用例执行器（纯标准库）
+├── scripts/
+│   ├── http_probe.py                   # 动态用例执行器（纯标准库）
+│   └── token_usage.py                  # 收尾 token 统计（纯标准库）
+├── hooks/hooks.json                    # Stop 事件打印 token 统计
 ├── README.md / LICENSE / .gitignore
 ```
 

@@ -346,3 +346,28 @@ public Result<OrderVO> confirm(@RequestBody @Valid ConfirmReq req) { ... }
 - `[S16-12]` 除零、取模负数、整数溢出、`Math.abs(Integer.MIN_VALUE)` → 修复：边界检查。
 
 **误报排除**：编译器/IDE/静态分析工具可直接查出的问题不重复报；有单元测试明确覆盖且有断言时可降级为 `提示`。
+
+---
+
+## 附录：章节行号索引（**禁止整份 Read 本文件**）
+
+本文件正文 348 行、约 32KB。各 agent **只用 `Read(offset=起始行, limit=行数)` 读自己负责的章节**，不要整份加载；主流程轻量补查同理。索引置于文件末尾，就是为了避免插入时让正文章节行号漂移；改动正文后请用 Grep `^## Sxx` 复核行号并同步本表。
+
+| 组 | 名称 | 读取参数 |
+|---|---|---|
+| S01 | 接口契约 | `offset=14, limit=35` |
+| S02 | 输入校验 | `offset=49, limit=21` |
+| S03 | 边界值 | `offset=70, limit=19` |
+| S04 | 业务逻辑 | `offset=89, limit=23` |
+| S05 | 事务与并发幂等 | `offset=112, limit=25` |
+| S06 | 异常处理 | `offset=137, limit=19` |
+| S07 | 鉴权与越权 | `offset=156, limit=21` |
+| S08 | 性能基线 | `offset=177, limit=21` |
+| S09 | 日志与可观测 | `offset=198, limit=19` |
+| S10 | 数据库变更 | `offset=217, limit=21` |
+| S11 | 兼容性 | `offset=238, limit=18` |
+| S12 | 代码质量 | `offset=256, limit=21` |
+| S13 | 配置与环境 | `offset=277, limit=19` |
+| S14 | 第三方与依赖 | `offset=296, limit=19` |
+| S15 | 交付物一致性 | `offset=315, limit=16` |
+| S16 | 静态可判定缺陷 | `offset=331, limit=18` |

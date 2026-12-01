@@ -1,0 +1,16 @@
+{
+  "description": "任务结束时打印本次会话累计 token 消耗（只读统计，不阻断）",
+  "hooks": {
+    "Stop": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python ${CLAUDE_PLUGIN_ROOT}/scripts/token_usage.py"
+          }
+        ]
+      }
+    ]
+  }
+}

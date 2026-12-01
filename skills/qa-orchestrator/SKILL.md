@@ -10,6 +10,7 @@ description: 当执行 /qa-scan 做 Java 服务端联调前自测或上线前安
 ## 全局约定
 
 - `SCAN_HOME`：插件根目录绝对路径，由入口命令解析 `${CLAUDE_PLUGIN_ROOT}` 得到。所有规则库路径写成 `<SCAN_HOME>/skills/qa-orchestrator/references/xxx.md`，用 Read 工具按需加载；**不要一次性把全部规则库读进上下文**。
+- **上下文预算硬约束**：全程遵守 `<SCAN_HOME>/skills/qa-orchestrator/references/context-budget.md`（R1–R6）。两大规则库 `selftest-checklist.md` / `security-checklist.md` **禁止整份 Read**，按各文件末尾「章节行号索引」用 `Read(offset, limit)` 只读负责章节；收尾超长时按 R6 降级精简版报告。
 - 三种场景：`preflight`（联调前自测 → S01–S16 + G1–G10 清单）、`security`（上线前安全审查 → A01–A18 + S07/S09 安全部分）、`full`（全部 44 组）。
 - 两种模式：`static`（默认，纯读码 + 生成动态用例清单，不发请求）、`dynamic`（静态全部 + 真实执行 G1–G10）。
 - 44 组编号：`S01–S16`（自测）、`G01–G10`（动态用例）、`A01–A18`（安全）。覆盖表必须逐组列出，状态只能是：`通过` / `发现问题` / `未覆盖` / `不适用` / `未执行（原因）`。
@@ -69,6 +70,8 @@ git -C <项目目录> log --since=<起始日期> --until=<结束日期> --pretty
 
 **规范优先级**：项目 `CLAUDE.md` / `AGENTS.md` 的明确要求 > 插件规则库的通用建议。二者冲突时按项目规范判定，并在该条 finding 的「参考依据」里写明来源。规则库里的公司特化示例（如禁止内存分页、要求 `@Data`/`@Slf4j`、外部字典建枚举、SQL 结果用对象接、禁止拼音命名）只有在项目规范确实写了时才作为判错依据。
 
+**阶段 3 结束时的压缩（context-budget R2）**：主上下文只保留 `SCAN_CONTEXT` 摘要、变更集「路径清单 + 计数」、项目规范摘要（**≤800 字**）；**不把源码全文留在主上下文**，后续需要证据时让 agent 按路径自己 Read。
+
 ## 阶段 4：分维度并行扫描
 
 **按场景决定启动哪些 agent**（这决定报告里各组是「通过/发现问题」还是「不适用（场景未包含）」）：
@@ -81,15 +84,15 @@ git -C <项目目录> log --since=<起始日期> --until=<结束日期> --pretty
 
 `dynamic` 模式在上述基础上再加 `dynamic-test-runner`（G01–G10 真实执行）；`static` 模式不启动它，G 组由主流程按 `dynamic-cases.md` 生成清单并标 `生成待执行`。
 
-用 Agent 工具**并行**启动上述 agent。每个 agent 的任务提示里必须包含：`SCAN_HOME` 绝对路径、场景、模式、变更集文件清单、项目规范摘要、输出格式要求，以及约束：**静态 agent** 只读、不写文件、不改代码；**动态 agent** 不修改被扫项目的代码/配置/数据，允许按 `env-guardrails.md` §3.1 在单次 Bash 调用参数中携带 **token 原文**与用户一并提供、原样使用的 header key（不得因护栏把 `QA_TOKEN` 留空或改写 header key，否则鉴权失效），**其它凭据仍按原规则严格脱敏**；允许向测试环境发受控请求。
+用 Agent 工具**并行**启动上述 agent。每个 agent 的任务提示里必须包含：`SCAN_HOME` 绝对路径、场景、模式、**变更集「路径 + 分组计数」（不复制完整清单原文）**、项目规范摘要（≤800 字）、输出格式要求，以及约束：**静态 agent** 只读、不写文件、不改代码、按 `context-budget.md` R1 用 `Read(offset, limit)` 读自己那几个章节且有文件读取预算；**动态 agent** 不修改被扫项目的代码/配置/数据，允许按 `env-guardrails.md` §3.1 在单次 Bash 调用参数中携带 **token 原文**与用户一并提供、原样使用的 header key（不得因护栏把 `QA_TOKEN` 留空或改写 header key，否则鉴权失效），**其它凭据仍按原规则严格脱敏**；允许向测试环境发受控请求。
 
-| Agent | 负责组 | 加载的规则库 |
+| Agent | 负责组 | 规则加载（按行范围，禁止整份读） |
 |---|---|---|
-| `contract-validator` | S01–S03、S11、S15 | `selftest-checklist.md`（只看对应章节） |
-| `business-transaction-auditor` | S04–S06、S10、S14 | `selftest-checklist.md` |
-| `security-auditor` | A01–A18、S07、S09 安全部分 | `security-checklist.md` + `env-guardrails.md` |
-| `quality-performance-auditor` | S08、S12、S13、S16 | `selftest-checklist.md` |
-| `dynamic-test-runner`（仅 dynamic） | G01–G10 | `dynamic-cases.md` + `env-guardrails.md` |
+| `contract-validator` | S01–S03、S11、S15 | `selftest-checklist.md` 的 `offset=14/49/70/238/315`（见该文件末尾索引） |
+| `business-transaction-auditor` | S04–S06、S10、S14 | `selftest-checklist.md` 的 `offset=89/112/137/217/296` |
+| `security-auditor` | A01–A18、S07/S09 安全部分 | `security-checklist.md` 分两批 `offset=14 limit=202`、`offset=216 limit=169`；preflight 轻量模式改读 `selftest-checklist.md` 的 S07/S09 |
+| `quality-performance-auditor` | S08、S12、S13、S16 | `selftest-checklist.md` 的 `offset=177/256/277/331` |
+| `dynamic-test-runner`（仅 dynamic） | G01–G10 | `dynamic-cases.md` `offset=1 limit=40` + 按需读 `## Gxx`；`env-guardrails.md` §3 |
 
 **统一 findings 结构**（每个 agent 必须按此输出，字段定义见 `report-spec.md`）：
 
@@ -100,9 +103,12 @@ id | group | title | file | line | evidence | risk | severity | suggestion | con
 - `evidence` 必须是实际读到的代码片段 + `文件:行号`，没有代码证据的猜测不要输出（置信度自然低）。
 - `severity` 先由 agent 给建议值，最终由阶段 5 复核定级；`confidence` 为 0–100。
 - 静态模式下 G01–G10 由 `dynamic-test-runner` **不启动**，改由编排主流程按 `dynamic-cases.md` 生成用例清单，每条状态标为「生成待执行」，报告里说明「静态模式未实际执行」。
-- Agent 失败/超时：该组标「未覆盖（Agent 失败 + 原因）」，用主流程补一次轻量检查，绝不假装完成。
+- Agent 失败/超时：该组标「未覆盖（Agent 失败 + 原因）」，用主流程按对应章节行范围轻量补查，绝不假装完成。
+- **阶段 4 压缩（context-budget R3）**：每个 agent 返回后**立即**把 findings 规范化成紧凑中间态，一行一条：`id|group|file:line|severity|title|confidence|status`，证据片段 ≤8 行、修复示例 ≤5 行；叙述性文字与 agent 原始完整输出**不再保留在主上下文**。无问题的组只留 `组号: 通过` 一行。
 
 ## 阶段 5：汇总与复核
+
+**只读紧凑中间态**（context-budget R4）；`severity-rubric.md` 按需读 1 次；**不重新读规则库全文、不重新读源码**，需要补证据时按 `文件:行号` 精确读那一段。
 
 1. **合并去重**：同一 `文件:行号` + 同一根因的多条合并，保留最完整描述与最高等级。
 2. **逐条复核**（对每条 finding 都要做，不能只做抽样）：
@@ -116,13 +122,16 @@ id | group | title | file | line | evidence | risk | severity | suggestion | con
 
 ## 阶段 6：生成双份报告
 
+**报告写入前只加载 `report-spec.md` + `assets/report-template.html` 各 1 次**（context-budget R5）；Markdown 与 HTML 从同一份紧凑 findings 渲染，**不把完整报告内容在上下文里复述两遍**；覆盖表 44 组由紧凑状态汇总生成，不重新展开规则库。
+
 1. 按 `report-spec.md` 的 7 段结构组织内容；覆盖表必须含全部 44 组及状态。
 2. 桌面路径探测顺序：`%USERPROFILE%\Desktop` → `%USERPROFILE%\OneDrive\Desktop` / `OneDrive - */Desktop` → `$HOME/Desktop` → 用户自定义目录；用 Glob 验证目录存在。
 3. 文件名：`<项目名>-<场景>-<yyyyMMdd-HHmmss>.md` 与 `.html`（同名不同扩展名）。
 4. **读取插件版本**：用 Read 读 `<SCAN_HOME>/.claude-plugin/plugin.json` 的 `version` 字段，作为 `PLUGIN_VERSION`；`{{PLUGIN_VERSION}}` 占位符与 Markdown 报告附录第 7 段的「插件版本」都取这个值，**禁止写死版本号**。读不到时用 `unknown` 并在附录注明。
 5. 用 Write 工具分别写两份，**内容必须来自同一份 findings**：Markdown 按 `report-spec.md` 模板；HTML 以 `assets/report-template.html` 为骨架，替换占位符（含 `{{PLUGIN_VERSION}}`），内联 CSS/JS、不引外部 CDN、支持按等级过滤与折叠、可打印；替换后检查模板无残留 `{{...}}`。
-6. **写入失败兜底**：改用用户自定义目录 → 项目根目录 → 当前工作目录；仍失败则把完整 Markdown 报告内容回显到终端并明确告知「报告未能写入桌面」。
-7. 终端只回显摘要：两份路径、门禁结论、各等级数量、待人工确认数量、未覆盖/未执行组数。
+6. **超长应急（context-budget R6）**：若任一 API 调用返回 `input length too long` / `context` 超长 / 相关 `400` 错误 → 停止堆内容，把紧凑 findings 再压成「每等级计数 + Top N 问题（标题 + 文件:行号） + 未覆盖组列表」，先写**精简版 Markdown 报告**（结论与门禁、Top N、44 组覆盖表状态、待人工确认项），HTML 标 `未执行（上下文超长）`；两份都注明「本次为精简版，完整证据与修复示例因上下文超长未展开」，**绝不声称完整报告已生成**，回显写明压缩次数与报告是否为精简版。
+7. **写入失败兜底**：改用用户自定义目录 → 项目根目录 → 当前工作目录；仍失败则把完整 Markdown 报告内容回显到终端并明确告知「报告未能写入桌面」。
+8. 终端只回显摘要：两份路径、门禁结论、各等级数量、待人工确认数量、未覆盖/未执行组数、**压缩次数与报告是否为精简版**。token 消耗由 `hooks/hooks.json` 的 `Stop` hook 自动打印，本阶段不重复打印；hook 未生效时可手动运行 `python <SCAN_HOME>/scripts/token_usage.py <transcript_path>`。
 
 ## 失败与降级速查
 
@@ -137,6 +146,8 @@ id | group | title | file | line | evidence | risk | severity | suggestion | con
 | 生产地址特征命中 | 立即终止动态部分并写入报告，不发起任何请求 |
 | 桌面目录不存在 | 询问自定义目录，或按兜底顺序写入 |
 | HTML 生成失败 | Markdown 必须生成；报告注明 HTML 失败原因 |
+| 上下文超长（`input length too long` / 400） | 按 `context-budget.md` R6 二次压缩，写精简版 Markdown，HTML 标「未执行（上下文超长）」，回显压缩次数，绝不声称完整报告已生成 |
+| Stop hook 未生效 | 手动运行 `python <SCAN_HOME>/scripts/token_usage.py <transcript_path>` 查看 token 统计 |
 
 ## 禁止项
 
