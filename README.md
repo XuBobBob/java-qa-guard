@@ -46,7 +46,7 @@
 1. 项目目录（可多个）
 2. 当前分支与对比基准分支（用于确认分支提交变动）
 3. 日期范围（筛选该分支上的提交）
-4. 场景：`preflight` 联调前自测 / `security` 上线前安全审查 / `full` 全量
+4. 场景：`preflight` 联调前自测 / `security` 上线前安全审查 / `full` 全量（**注意：动态用例需要Bash调用scripts/http_probe.py，通过Http请求服务端接口，而claude在auto mode模式下Bash会被拒绝，如果需要执行动态用例，请切换至Manual等手动确认模式**）
 5. 模式：`static` 静态审查（默认） / `dynamic` 静态 + 真实接口测试
 6. 报告输出目录（默认桌面）
 
