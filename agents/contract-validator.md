@@ -53,7 +53,7 @@ S01 接口契约 · S02 输入校验 · S03 边界值 · S11 兼容性 · S15 �
 
 只输出一张 findings 表，字段：`id | group | title | file | line | evidence | risk | severity | suggestion | confidence | reference | status`。
 
-- `evidence` 只贴 **≤8 行**关键片段；`suggestion` 的代码示例 **≤5 行**；`risk` 写具体后果，禁止空话。
+- `evidence` 只贴 **≤8 行**关键片段；`risk` 写具体后果，禁止空话；`suggestion` 按 `report-spec.md`「解决方案验收标准」写**完整最小可编译修复代码**（修复思路 + 代码通常 10–30 行 + 改后校验），**禁止只写一句概括或伪代码**，类名/方法名/字段名从已读源码提取，不编造不存在的 helper。
 - 无问题的组只输出一行 `Sxx: 通过`，**不写分析过程**；不适用写 `不适用 + 原因`；未覆盖写 `未覆盖 + 原因`。
 - `severity` 用 `阻断/严重/中/低/提示`，`confidence` 0–100；无代码证据的猜测不输出。
 

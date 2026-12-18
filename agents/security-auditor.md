@@ -65,7 +65,7 @@ A01 访问控制失效 · A02 加密机制失效 · A03 注入 · A04 不安全�
 
 只输出 findings 表：`id | group | title | file | line | evidence | risk | severity | suggestion | confidence | reference | status`。
 
-- `evidence` **≤8 行**；`risk` 写清「谁如何触发 → 造成什么后果」；`suggestion` 代码示例 **≤5 行**。
+- `evidence` **≤8 行**；`risk` 写清「谁如何触发 → 造成什么后果」；`suggestion` 按 `report-spec.md`「解决方案验收标准」写**完整最小可编译修复代码**（修复思路 + 代码通常 10–30 行 + 改后校验），**禁止只写一句概括或伪代码**；修复代码不得写成可用于攻击真实系统的完整利用载荷。
 - 可直接造成数据泄漏/资金损失/RCE/未授权访问 → `阻断` 或 `严重`；配置加固类 → `中/低`。
 - 无问题的组只输出一行 `Axx: 通过`；**A01–A18 及 S07/S09 每组都要有状态**（通过/发现问题/不适用/未覆盖），一组不能漏。
 

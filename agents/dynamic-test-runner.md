@@ -70,11 +70,11 @@ Read(<SCAN_HOME>/skills/qa-orchestrator/references/env-guardrails.md, offset=59,
 - **其它高危凭据全程掩码**：不写文件、不写用例 JSON、不写报告、不写日志、不进最终回显、不进 Bash 调用参数。
 - 默认只跑只读用例；G10 单接口默认 5 次、并发 ≤3、`QA_TOTAL_TIMEOUT=180` 是**一次提交全部用例的调度预算**（不是压测时长），**禁止压力测试**。超预算的用例仍按既有 `未执行（熔断或总时长超限，已执行结果见清单）` 标注，不静默丢失、不判通过。
 - 服务不可达、token 注入失败、用户未授权、预算截断等状态**一律不等于通过**；报告结论相应降级为「需补测」。
-- 断言失败本身要作为一条 finding 输出（含证据、风险、等级、修复建议），不能只记一句「失败」。
+- 断言失败本身要作为一条 finding 输出（含证据、风险、等级、修复代码）；`suggestion` 按 `report-spec.md`「解决方案验收标准」写**完整最小可编译修复代码**（修复思路 + 代码 + 改后校验），例如参数校验、鉴权拦截、限流配置要落到真实类与方法上，禁止只写一句概括。
 
 ## 输出格式（紧凑）
 
-1. findings 表：`id | group | title | file | line | evidence | risk | severity | suggestion | confidence | reference | status`（`file/line` 填接口实现位置，找不到填 `动态执行`；`evidence` ≤8 行）。
+1. findings 表：`id | group | title | file | line | evidence | risk | severity | suggestion | confidence | reference | status`（`file/line` 填接口实现位置，找不到填 `动态执行`；`evidence` ≤8 行；`suggestion` 按 `report-spec.md` 验收标准写完整修复代码，不从紧凑摘要复述）。
 2. **用例执行清单**：**通过且无失败**的用例按组折叠成一行 `Gxx: 已执行-通过 N 条（id 列表）`；**失败 / 未执行**逐条列 `id | status | http_status | assertions_result | elapsed_ms | result_digest(≤80字) | errors`，每行 ≤80 字，不输出完整原始响应报文。
 3. 各组状态汇总：G01–G10 每组一行 `组号 | 已执行/未执行（原因）/生成待执行 | 通过数/失败数/未执行数`。
 4. 末尾一行执行统计：`Bash 调用次数 | 已执行条数 | 未执行条数 | 是否触发总时长截断 | token_injected`。

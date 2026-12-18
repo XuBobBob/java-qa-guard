@@ -182,5 +182,5 @@
 `dynamic-test-runner` 输出三部分（全部来自**唯一一次 Bash** 的 stdout，不重新展开生成）：
 
 1. **用例执行清单**：**通过且无失败**的用例按组折叠成一行 `Gxx: 已执行-通过 N 条（id 列表）`；**失败 / 未执行**逐条列 `id | status | http_status | assertions_result | elapsed_ms | result_digest(≤80字) | errors`，每行 ≤80 字。`result_digest` 只保留状态码、业务码、关键字段、断言结果，不输出完整原始响应报文，也不重复全字段全文；未执行条目（含 `未执行（熔断或总时长超限，已执行结果见清单）`、`未执行（用户未授权造数/清数/改库）`、`未执行（接口方法不匹配）`）**必须逐条列原因，不得省略**。
-2. **findings 表**：断言失败、超时、错误码异常、越权成功、数据不一致等，按 `id | group | title | file | line | evidence | risk | severity | suggestion | confidence | reference | status` 输出；`evidence` ≤8 行，`file/line` 填对应接口实现位置，找不到填 `动态执行`。
+2. **findings 表**：断言失败、超时、错误码异常、越权成功、数据不一致等，按 `id | group | title | file | line | evidence | risk | severity | suggestion | confidence | reference | status` 输出；`evidence` ≤8 行，`file/line` 填对应接口实现位置，找不到填 `动态执行`；`suggestion` 按 `report-spec.md`「解决方案验收标准」写**完整最小可编译修复代码**（修复思路 + 代码 + 改后校验），禁止只写一句概括。
 3. **组状态汇总 + 执行统计**：G01–G10 每组一行 `组号 | 已执行/未执行（原因）/生成待执行 | 通过数/失败数/未执行数`；末尾一行 `Bash 调用次数 | 已执行条数 | 未执行条数 | 是否触发总时长截断 | token_injected`。

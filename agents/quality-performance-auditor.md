@@ -47,7 +47,7 @@ Read(<SCAN_HOME>/skills/qa-orchestrator/references/selftest-checklist.md, offset
 
 只输出 findings 表：`id | group | title | file | line | evidence | risk | severity | suggestion | confidence | reference | status`。
 
-- `evidence` **≤8 行**；`risk` 写实际后果；`suggestion` 给具体改法（SQL `LIMIT/OFFSET`、覆盖索引、批量分片、枚举替换魔法值等），代码示例 **≤5 行**。
+- `evidence` **≤8 行**；`risk` 写实际后果；`suggestion` 按 `report-spec.md`「解决方案验收标准」写**完整最小可编译修复代码**（修复思路 + 代码通常 10–30 行 + 改后校验），把 SQL `LIMIT/OFFSET`、覆盖索引、批量分片、枚举替换魔法值等落到真实类与方法上，**禁止只写一句概括或伪代码**。
 - 无问题的组只输出一行 `Sxx: 通过`；表后列出各组 `通过 / 不适用 / 未覆盖` 状态。
 
 ## 禁止

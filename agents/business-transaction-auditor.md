@@ -48,7 +48,7 @@ Read(<SCAN_HOME>/skills/qa-orchestrator/references/selftest-checklist.md, offset
 
 只输出 findings 表：`id | group | title | file | line | evidence | risk | severity | suggestion | confidence | reference | status`。
 
-- `evidence` **≤8 行**、涉及调用链给多个位置；`suggestion` 写到能直接改代码（唯一索引、幂等键、`rollbackFor`、乐观锁版本号等），代码示例 **≤5 行**。
+- `evidence` **≤8 行**、涉及调用链给多个位置；`suggestion` 按 `report-spec.md`「解决方案验收标准」写**完整最小可编译修复代码**（修复思路 + 代码通常 10–30 行 + 改后校验），把唯一索引、幂等键、`rollbackFor`、乐观锁版本号等落到真实类与方法上，**禁止只写一句概括或伪代码**。
 - `risk` 写可触发的具体场景；无问题的组只输出一行 `Sxx: 通过`。
 - 表后列出各组 `通过 / 不适用 / 未覆盖` 状态。
 

@@ -108,7 +108,7 @@ id | group | title | file | line | evidence | risk | severity | suggestion | con
 - `severity` 先由 agent 给建议值，最终由阶段 5 复核定级；`confidence` 为 0–100。
 - **静态模式**不启动 `dynamic-test-runner`，改由编排主流程按 `dynamic-cases.md` 生成用例清单，每条状态标为「生成待执行」，报告里说明「静态模式未实际执行」；**动态模式**主流程只产出接口方法清单，报告第 5 段直接取 `dynamic-test-runner` 返回的紧凑清单渲染，不重新展开生成。
 - Agent 失败/超时：该组标「未覆盖（Agent 失败 + 原因）」，用主流程按对应章节行范围轻量补查，绝不假装完成。
-- **阶段 4 压缩（context-budget R3）**：每个 agent 返回后**立即**把 findings 规范化成紧凑中间态，一行一条：`id|group|file:line|severity|title|confidence|status`，证据片段 ≤8 行、修复示例 ≤5 行；叙述性文字与 agent 原始完整输出**不再保留在主上下文**。无问题的组只留 `组号: 通过` 一行。**dynamic agent 返回的紧凑用例清单直接渲染进报告第 5 段，不重新展开生成**。
+- **阶段 4 压缩（context-budget R3）**：每个 agent 返回后**立即**把 findings 规范化成紧凑中间态，一行一条：`id|group|file:line|severity|title|confidence|status`，证据片段 ≤8 行；同时保留一张 **`id → 完整 suggestion 原文`** 映射（含修复代码与改后校验），供阶段 6 渲染。紧凑态里的 `suggestion` 只留首行摘要用于复核/去重，**完整修复代码不得从摘要复述**。叙述性文字、重复分析、超长证据**不再保留在主上下文**。无问题的组只留 `组号: 通过` 一行。**dynamic agent 返回的紧凑用例清单直接渲染进报告第 5 段，不重新展开生成**。
 
 ## 阶段 5：汇总与复核
 
@@ -120,7 +120,7 @@ id | group | title | file | line | evidence | risk | severity | suggestion | con
    - 是否属于规则库该组写明的「误报排除」情形；
    - `confidence < 80` 的条目降级为「待人工确认」，不进入问题清单主表；
    - 项目规范已明确允许/豁免的写法 → 剔除并说明。
-3. **定级**：按 `severity-rubric.md` 定 `阻断 / 严重 / 中 / 低 / 提示`，给出「可能导致的问题」的具体场景（谁能触发、造成什么后果），并给出可落地的解决方案（含修复代码片段）。
+3. **定级**：按 `severity-rubric.md` 定 `阻断 / 严重 / 中 / 低 / 提示`，给出「可能导致的问题」的具体场景（谁能触发、造成什么后果）；解决方案按 `report-spec.md`「解决方案验收标准」写**完整最小可编译修复代码**（修复思路 + 代码 + 改后校验），禁止只写一句概括或伪代码。
 4. **门禁结论**：`可联调 / 修复后联调 / 禁止上线`；存在任一 `阻断` 或 `严重` → `禁止上线`。
 5. **脱敏**：扫描所有写入报告/用例清单/终端回显的字段，把 token、密码、账号 ID、手机号、身份证、密钥、内网地址按 `report-spec.md` 规则掩码；**此步骤只作用于输出产物，绝不改写已发出的鉴权头**（见 `env-guardrails.md` §3.1）。
 
@@ -128,12 +128,12 @@ id | group | title | file | line | evidence | risk | severity | suggestion | con
 
 **报告写入前只加载 `report-spec.md` + `assets/report-template.html` 各 1 次**（context-budget R5）；Markdown 与 HTML 从同一份紧凑 findings 渲染，**不把完整报告内容在上下文里复述两遍**；覆盖表 44 组由紧凑状态汇总生成，不重新展开规则库。
 
-1. 按 `report-spec.md` 的 7 段结构组织内容；覆盖表必须含全部 44 组及状态。
+1. 按 `report-spec.md` 的 7 段结构组织内容；覆盖表必须含全部 44 组及状态。第 3 段每条问题的 `suggestion` **从阶段 4 保留的 `id → 完整 suggestion 原文` 映射取完整修复代码**，不得从紧凑摘要复述；代码围栏与 HTML 转义按 `report-spec.md` 执行。
 2. 桌面路径探测顺序：`%USERPROFILE%\Desktop` → `%USERPROFILE%\OneDrive\Desktop` / `OneDrive - */Desktop` → `$HOME/Desktop` → 用户自定义目录；用 Glob 验证目录存在。
 3. 文件名：`<项目名>-<场景>-<yyyyMMdd-HHmmss>.md` 与 `.html`（同名不同扩展名）。
 4. **读取插件版本**：用 Read 读 `<SCAN_HOME>/.claude-plugin/plugin.json` 的 `version` 字段，作为 `PLUGIN_VERSION`；`{{PLUGIN_VERSION}}` 占位符与 Markdown 报告附录第 7 段的「插件版本」都取这个值，**禁止写死版本号**。读不到时用 `unknown` 并在附录注明。
 5. 用 Write 工具分别写两份，**内容必须来自同一份 findings**：Markdown 按 `report-spec.md` 模板；HTML 以 `assets/report-template.html` 为骨架，替换占位符（含 `{{PLUGIN_VERSION}}`），内联 CSS/JS、不引外部 CDN、支持按等级过滤与折叠、可打印；替换后检查模板无残留 `{{...}}`。
-6. **超长应急（context-budget R6）**：若任一 API 调用返回 `input length too long` / `context` 超长 / 相关 `400` 错误 → 停止堆内容，把紧凑 findings 再压成「每等级计数 + Top N 问题（标题 + 文件:行号） + 未覆盖组列表」，先写**精简版 Markdown 报告**（结论与门禁、Top N、44 组覆盖表状态、待人工确认项），HTML 标 `未执行（上下文超长）`；两份都注明「本次为精简版，完整证据与修复示例因上下文超长未展开」，**绝不声称完整报告已生成**，回显写明压缩次数与报告是否为精简版。
+6. **超长应急（context-budget R6）**：若任一 API 调用返回 `input length too long` / `context` 超长 / 相关 `400` 错误 → 停止堆内容，把紧凑 findings 再压成「每等级计数 + Top N 问题（标题 + 文件:行号） + 未覆盖组列表」，先写**精简版 Markdown 报告**（结论与门禁、Top N、44 组覆盖表状态、待人工确认项），HTML 标 `未执行（上下文超长）`；两份都注明「本次为精简版，完整证据与修复代码因上下文超长未展开；如需完整代码请重新执行扫描」，**绝不声称完整报告已生成**，回显写明压缩次数与报告是否为精简版。
 7. **写入失败兜底**：改用用户自定义目录 → 项目根目录 → 当前工作目录；仍失败则把完整 Markdown 报告内容回显到终端并明确告知「报告未能写入桌面」。
 8. 终端只回显摘要：两份路径、门禁结论、各等级数量、待人工确认数量、未覆盖/未执行组数、**压缩次数与报告是否为精简版**。token 消耗由 `hooks/hooks.json` 的 `Stop` hook 自动打印，本阶段不重复打印；hook 未生效时可手动运行 `python <SCAN_HOME>/scripts/token_usage.py <transcript_path>`。
 
